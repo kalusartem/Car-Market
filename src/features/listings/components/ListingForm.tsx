@@ -293,9 +293,12 @@ export function ListingForm({
   );
   const [pendingFiles, setPendingFiles] = useState<File[]>([]);
 
-  useEffect(() => {
+  // Re-init the form when switching listing (adjusting state during render).
+  const [prevDefaults, setPrevDefaults] = useState(defaults);
+  if (defaults !== prevDefaults) {
+    setPrevDefaults(defaults);
     setForm(defaults);
-  }, [defaults]);
+  }
 
   // Load existing images in edit mode
   const imagesQuery = useQuery({
@@ -304,12 +307,14 @@ export function ListingForm({
     enabled: isEdit && !!listingId,
   });
 
-  useEffect(() => {
+  const [prevImagesData, setPrevImagesData] = useState<ListingImageRow[] | undefined>(undefined);
+  if (imagesQuery.data !== prevImagesData) {
+    setPrevImagesData(imagesQuery.data);
     if (imagesQuery.data) {
       setExistingImages(imagesQuery.data);
       setDeletedImageIds(new Set());
     }
-  }, [imagesQuery.data]);
+  }
 
   const extended = useExtendedSpecs();
   const review = useListingReview();

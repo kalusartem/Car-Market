@@ -39,10 +39,13 @@ function NumberField({
   max?: number;
 }) {
   const [text, setText] = useState(value === null ? "" : String(value));
-
-  useEffect(() => {
+  // Re-sync the text when the committed value changes from outside (adjusting
+  // state during render, per react.dev "You Might Not Need an Effect").
+  const [prevValue, setPrevValue] = useState(value);
+  if (value !== prevValue) {
+    setPrevValue(value);
     setText(value === null ? "" : String(value));
-  }, [value]);
+  }
 
   useEffect(() => {
     const n = text.trim() === "" ? null : Number(text);
