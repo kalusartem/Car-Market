@@ -104,12 +104,29 @@ export function PrivacyPage() {
       <ul>
         <li>NHTSA (vehicle makes, models, VIN decoding, recalls) — receives the make, model, year or VIN you look up.</li>
         <li>Zippopotam.us — receives a ZIP code to convert it to coordinates.</li>
+        <li>
+          Google Analytics (Google LLC) — see below.
+        </li>
       </ul>
       <h2>Local storage and cookies</h2>
       <p>
         We store your sign-in session, theme choice, a cache of vehicle lookups and your last ZIP code in your
         browser, and briefly remember the page to return to after signing in. These are needed for the site
-        to work. We do not use advertising or tracking cookies.
+        to work. We do not use advertising cookies.
+      </p>
+      <h2>Analytics</h2>
+      <p>
+        We use Google Analytics, a service of Google LLC, to understand how the site is used. It sets cookies in
+        your browser and collects the pages you view, your approximate location, your device and browser
+        details, and a pseudonymous identifier. We use this for statistics only, not for advertising. See{" "}
+        <a href="https://policies.google.com/privacy" className="underline" target="_blank" rel="noopener noreferrer">
+          Google's privacy policy
+        </a>
+        . You can opt out with the{" "}
+        <a href="https://tools.google.com/dlpage/gaoptout" className="underline" target="_blank" rel="noopener noreferrer">
+          Google Analytics opt-out browser add-on
+        </a>
+        .
       </p>
       <h2>Your choices and retention</h2>
       <p>
