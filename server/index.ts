@@ -20,6 +20,7 @@ import { onRequestGet as listingPage } from "../functions/listings/[id]";
 import { onRequestGet as carsPage } from "../functions/cars/[[path]]";
 import { onRequestGet as sitemap } from "../functions/sitemap.xml";
 import { onRequestGet as robots } from "../functions/robots.txt";
+import { homePage, listingsPage, priceCheckPage } from "../functions/_browse";
 import type { Ctx, Env } from "../functions/_lib";
 import { sendContact } from "../functions/_contact";
 import { notifyListingReview } from "../functions/_notify";
@@ -146,6 +147,10 @@ async function route(req: IncomingMessage): Promise<Response> {
   if (p === "/healthz") return new Response("ok");
   if (p === "/robots.txt") return robots(ctx());
   if (p === "/sitemap.xml") return sitemap(ctx());
+
+  if (p === "/") return homePage(ctx());
+  if (p === "/listings" || p === "/listings/") return listingsPage(ctx());
+  if (p === "/price-check") return priceCheckPage(ctx());
 
   const listing = /^\/listings\/([^/]+)\/?$/.exec(p);
   if (listing) return listingPage(ctx({ id: listing[1] }));
