@@ -50,7 +50,7 @@ export function SellerPage() {
         </div>
       </div>
 
-      {isError ? (
+      {isError && !data ? (
         <p role="alert" className="mt-6 text-danger">Couldn’t load this seller’s cars.</p>
       ) : rows.length === 0 && !isLoading ? (
         <div className="card mt-6 p-10 text-center text-muted">

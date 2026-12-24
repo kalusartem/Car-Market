@@ -58,6 +58,7 @@ export function MyListingsPage() {
     // Hiding or unhiding only flips is_active; the review trigger leaves status alone for that.
     mutationFn: async (l: MyListing) => {
       const { error } = await supabase.from("listings").update({ is_active: !l.is_active }).eq("id", l.id);
+      if (error?.code === "23505") throw new Error("An active listing with this VIN already exists.");
       if (error) throw error;
     },
     onSuccess: async () => {

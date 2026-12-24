@@ -96,6 +96,11 @@ describe("POST /api/listings/notify", () => {
     expect(fetchMock).not.toHaveBeenCalled();
   });
 
+  it("rejects a JSON body that isn't an object", async () => {
+    const res = await notifyListingReview(post(null), env, fakeSmtp().connect);
+    expect(res.status).toBe(400);
+  });
+
   it("rejects an id that isn't a UUID", async () => {
     const fetchMock = mockSupabase();
     const res = await notifyListingReview(post({ id: "1; drop table" }), env, fakeSmtp().connect);

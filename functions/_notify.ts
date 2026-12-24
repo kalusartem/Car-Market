@@ -19,7 +19,7 @@ const json = (body: unknown, status = 200) =>
 
 export async function notifyListingReview(request: Request, env: Env, connect: Connect): Promise<Response> {
   const token = request.headers.get("authorization")?.replace(/^Bearer\s+/i, "");
-  const { id } = (await request.json().catch(() => ({}))) as { id?: unknown };
+  const { id } = ((await request.json().catch(() => null)) ?? {}) as { id?: unknown };
   if (!token || typeof id !== "string" || !UUID.test(id)) return json({ error: "Bad request" }, 400);
 
   const cfg = supabaseConfig(env);

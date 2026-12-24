@@ -362,7 +362,11 @@ export function HomePage() {
       ) : null}
       {!latest.isLoading && shown.length === 0 && spotlight.length === 0 ? (
         <div className="mx-auto max-w-7xl px-4 sm:px-6">
-          <div className="card p-10 text-center text-muted">No listings yet — be the first to list a car.</div>
+          <div className="card p-10 text-center text-muted">
+            {latest.isError
+              ? "Couldn’t load the latest cars. Check your connection and refresh the page."
+              : "No listings yet — be the first to list a car."}
+          </div>
         </div>
       ) : null}
 

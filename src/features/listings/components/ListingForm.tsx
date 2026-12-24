@@ -4,6 +4,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { supabase } from "../../../lib/supabase";
 import { lookupZip } from "../../../lib/location";
 import { imageUrl as publicImageUrl } from "../../../lib/images";
+import { reorderSteps } from "../../../lib/imageOrder";
 import { useExtendedSpecs, useListingReview } from "../../../lib/features";
 import { requestReviewEmail } from "../../../lib/review";
 import type { Listing } from "../../../types/car";
@@ -48,6 +49,8 @@ export type ListingRow = {
   zip_code?: string | null;
   lat?: number | null;
   lng?: number | null;
+  city?: string | null;
+  state?: string | null;
 
   vin?: string | null;
   trim?: string | null;
@@ -232,14 +235,21 @@ async function uploadFilesAndInsertRows(
 
 function Field({
   label,
+  htmlFor,
   children,
 }: {
   label: string;
+  /** Id of the control the label belongs to. */
+  htmlFor?: string;
   children: React.ReactNode;
 }) {
   return (
     <div>
-      <div className="text-xs text-subtle mb-1">{label}</div>
+      {htmlFor ? (
+        <label htmlFor={htmlFor} className="mb-1 block text-xs text-subtle">{label}</label>
+      ) : (
+        <div className="text-xs text-subtle mb-1">{label}</div>
+      )}
       {children}
     </div>
   );
@@ -292,6 +302,10 @@ export function ListingForm({
     new Set(),
   );
   const [pendingFiles, setPendingFiles] = useState<File[]>([]);
+
+  // Set once a new listing's row exists, so that saving again after a failed photo upload finishes that listing
+  // instead of creating a second one.
+  const [createdId, setCreatedId] = useState<string | null>(null);
 
   // Re-init the form when switching listing (adjusting state during render).
   const [prevDefaults, setPrevDefaults] = useState(defaults);
@@ -419,13 +433,13 @@ export function ListingForm({
   };
 
   const pickFiles = (list: FileList | null) => {
-    if (!list) return;
+    if (!list?.length) return;
     const incoming = Array.from(list).filter((f) => ALLOWED_MIME.has(f.type));
     if (!incoming.length) {
       setErrorMsg("Please select JPG, PNG, or WebP images.");
       return;
     }
-    setErrorMsg(null);
+    setErrorMsg(incoming.length < list.length ? "Some files were skipped. Please select JPG, PNG, or WebP images." : null);
     setPendingFiles((prev) => [...prev, ...incoming]);
   };
 
@@ -488,7 +502,12 @@ export function ListingForm({
       // Listing payload
       // Location: store ZIP + precomputed lat/lng for fast radius search
       const zip = form.zip_code.trim();
-      const ll = zip ? await lookupZip(zip) : null;
+      // An unchanged ZIP keeps its stored location, so a lookup outage doesn't block editing the price.
+      const stored =
+        isEdit && initial?.zip_code === zip && initial.lat != null && initial.lng != null && initial.city
+          ? { lat: initial.lat, lng: initial.lng, city: initial.city, state: initial.state ?? null }
+          : null;
+      const ll = zip ? (stored ?? (await lookupZip(zip))) : null;
       if (zip && !ll)
         throw new Error("We couldn’t find that ZIP code. Check it, or clear the field.");
 
@@ -531,15 +550,22 @@ export function ListingForm({
 
         const seller_id = user.id;
 
-        const { data, error } = await supabase
-          .from("listings")
-          .insert({ ...payload, seller_id })
-          .select("id")
-          .single();
+        let newId = createdId;
+        if (newId) {
+          const { error } = await supabase.from("listings").update(payload).eq("id", newId);
+          if (error) throw error;
+        } else {
+          const { data, error } = await supabase
+            .from("listings")
+            .insert({ ...payload, seller_id })
+            .select("id")
+            .single();
 
-        if (error) throw error;
+          if (error) throw error;
 
-        const newId = data.id as string;
+          newId = data.id as string;
+          setCreatedId(newId);
+        }
 
         // Upload selected images (cover = position 0)
         if (pendingFiles.length) {
@@ -572,17 +598,13 @@ export function ListingForm({
         if (paths.length) await removeStorageObjects(BUCKET, paths);
       }
 
-      // 3) Recompute positions for remaining existing images (visibleExisting order)
-      // Note: existingImages state may include deleted; we compute the current visible order by position in array
-      const remaining = existingImages.filter(
+      // 3) Put the remaining existing images in the order displayed (array order). Their positions are read again,
+      // because a save that failed halfway may already have changed them.
+      const remaining = await fetchListingImages(listingId!);
+      const displayed = existingImages.filter(
         (x) => !deletedImageIds.has(x.id),
       );
-      // Ensure stable order as currently displayed (array order)
-      const positionUpdates = remaining.map((img, idx) => ({
-        id: img.id,
-        position: idx,
-      }));
-      await updateImagePositions(positionUpdates);
+      await updateImagePositions(reorderSteps(remaining, displayed.map((x) => x.id)));
 
       // 4) Upload pending files and append after existing images
       const startPos = remaining.length;
@@ -661,7 +683,7 @@ export function ListingForm({
         </div>
 
         {errorMsg ? (
-          <div className="mt-4 text-sm text-danger">{errorMsg}</div>
+          <div role="alert" className="mt-4 text-sm text-danger">{errorMsg}</div>
         ) : null}
         {savedMsg ? (
           <div role="status" className="mt-4 text-sm text-success">{savedMsg}</div>
@@ -720,8 +742,9 @@ export function ListingForm({
         </div>
 
         <div className="mt-4 grid grid-cols-1 sm:grid-cols-2 gap-4">
-          <Field label="Year">
+          <Field label="Year" htmlFor="year">
             <input
+              id="year"
               className="input"
               value={form.year}
               onChange={(e) => setForm({ ...form, year: e.target.value.replace(/\D/g, "").slice(0, 4), model: "" })}
@@ -730,11 +753,12 @@ export function ListingForm({
             />
           </Field>
 
-          <Field label="Make">
+          <Field label="Make" htmlFor="make">
             {makesFailed ? (
-              <input className="input" value={form.make} onChange={(e) => setForm({ ...form, make: e.target.value })} placeholder="e.g., Toyota" />
+              <input id="make" className="input" value={form.make} onChange={(e) => setForm({ ...form, make: e.target.value })} placeholder="e.g., Toyota" />
             ) : (
               <select
+                id="make"
                 className="input"
                 value={form.make}
                 disabled={makesLoading}
@@ -760,9 +784,10 @@ export function ListingForm({
             )}
           </Field>
 
-          <Field label="Model">
+          <Field label="Model" htmlFor="model">
             {models.length || modelsLoading ? (
               <select
+                id="model"
                 className="input"
                 value={form.model}
                 disabled={!form.make || modelsLoading}
@@ -777,18 +802,19 @@ export function ListingForm({
                 ))}
               </select>
             ) : (
-              <input className="input" value={form.model} disabled={!form.make} onChange={(e) => setForm({ ...form, model: e.target.value })} placeholder={form.make ? "e.g., Camry" : "Choose a make first"} />
+              <input id="model" className="input" value={form.model} disabled={!form.make} onChange={(e) => setForm({ ...form, model: e.target.value })} placeholder={form.make ? "e.g., Camry" : "Choose a make first"} />
             )}
           </Field>
 
           {extended ? (
-            <Field label="Trim (optional)">
-              <input className="input" value={form.trim} onChange={(e) => setForm({ ...form, trim: e.target.value })} placeholder="e.g., SE, Sport, Limited" />
+            <Field label="Trim (optional)" htmlFor="trim">
+              <input id="trim" className="input" value={form.trim} onChange={(e) => setForm({ ...form, trim: e.target.value })} placeholder="e.g., SE, Sport, Limited" />
             </Field>
           ) : null}
 
-          <Field label="Price">
+          <Field label="Price" htmlFor="price">
             <input
+              id="price"
               className="input"
               value={form.price}
               onChange={(e) => setForm({ ...form, price: e.target.value })}
@@ -805,8 +831,9 @@ export function ListingForm({
             ) : null}
           </Field>
 
-          <Field label="Mileage">
+          <Field label="Mileage" htmlFor="mileage">
             <input
+              id="mileage"
               className="input"
               value={form.mileage}
               onChange={(e) => setForm({ ...form, mileage: e.target.value })}
@@ -815,8 +842,9 @@ export function ListingForm({
             />
           </Field>
 
-          <Field label="ZIP Code">
+          <Field label="ZIP Code" htmlFor="zip">
             <input
+              id="zip"
               className="input"
               value={form.zip_code}
               onChange={(e) => setForm({ ...form, zip_code: e.target.value.replace(/\D/g, "").slice(0, 5) })}
@@ -826,8 +854,8 @@ export function ListingForm({
           </Field>
 
           {extended ? (
-            <Field label="Body type">
-              <select className="input" value={form.body_type} onChange={(e) => setForm({ ...form, body_type: e.target.value })}>
+            <Field label="Body type" htmlFor="body-type">
+              <select id="body-type" className="input" value={form.body_type} onChange={(e) => setForm({ ...form, body_type: e.target.value })}>
                 <option value="">Select…</option>
                 {BODY_TYPES.map((o) => (
                   <option key={o} value={o}>{o}</option>
@@ -836,8 +864,8 @@ export function ListingForm({
             </Field>
           ) : null}
 
-          <Field label="Fuel Type">
-            <select className="input" value={form.fuel_type} onChange={(e) => setForm({ ...form, fuel_type: e.target.value })}>
+          <Field label="Fuel Type" htmlFor="fuel-type">
+            <select id="fuel-type" className="input" value={form.fuel_type} onChange={(e) => setForm({ ...form, fuel_type: e.target.value })}>
               <option value="">Select…</option>
               {FUEL_TYPES.map((o) => (
                 <option key={o} value={o}>{o}</option>
@@ -845,8 +873,8 @@ export function ListingForm({
             </select>
           </Field>
 
-          <Field label="Transmission">
-            <select className="input" value={form.transmission} onChange={(e) => setForm({ ...form, transmission: e.target.value })}>
+          <Field label="Transmission" htmlFor="transmission">
+            <select id="transmission" className="input" value={form.transmission} onChange={(e) => setForm({ ...form, transmission: e.target.value })}>
               <option value="">Select…</option>
               {TRANSMISSIONS.map((o) => (
                 <option key={o} value={o}>{o}</option>
@@ -856,24 +884,24 @@ export function ListingForm({
 
           {extended ? (
             <>
-              <Field label="Drivetrain">
-                <select className="input" value={form.drivetrain} onChange={(e) => setForm({ ...form, drivetrain: e.target.value })}>
+              <Field label="Drivetrain" htmlFor="drivetrain">
+                <select id="drivetrain" className="input" value={form.drivetrain} onChange={(e) => setForm({ ...form, drivetrain: e.target.value })}>
                   <option value="">Select…</option>
                   {DRIVETRAINS.map((o) => (
                     <option key={o} value={o}>{o}</option>
                   ))}
                 </select>
               </Field>
-              <Field label="Exterior color">
-                <select className="input" value={form.exterior_color} onChange={(e) => setForm({ ...form, exterior_color: e.target.value })}>
+              <Field label="Exterior color" htmlFor="exterior-color">
+                <select id="exterior-color" className="input" value={form.exterior_color} onChange={(e) => setForm({ ...form, exterior_color: e.target.value })}>
                   <option value="">Select…</option>
                   {COLORS.map((o) => (
                     <option key={o} value={o}>{o}</option>
                   ))}
                 </select>
               </Field>
-              <Field label="Title status">
-                <select className="input" value={form.title_status} onChange={(e) => setForm({ ...form, title_status: e.target.value })}>
+              <Field label="Title status" htmlFor="title-status">
+                <select id="title-status" className="input" value={form.title_status} onChange={(e) => setForm({ ...form, title_status: e.target.value })}>
                   <option value="">Select…</option>
                   {TITLE_STATUSES.map((o) => (
                     <option key={o} value={o}>{o}</option>
@@ -896,8 +924,9 @@ export function ListingForm({
         </div>
 
         <div className="mt-4">
-          <Field label="Description (optional)">
+          <Field label="Description (optional)" htmlFor="description">
             <textarea
+              id="description"
               className="input min-h-[120px]"
               value={form.description}
               onChange={(e) =>
@@ -919,14 +948,17 @@ export function ListingForm({
               </div>
             </div>
 
-            <label className="btn-secondary cursor-pointer">
+            <label className="btn-secondary relative cursor-pointer has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-offset-2 has-[:focus-visible]:outline-accent">
               Add images
               <input
                 type="file"
                 accept="image/jpeg,image/png,image/webp"
                 multiple
-                className="hidden"
-                onChange={(e) => pickFiles(e.target.files)}
+                className="sr-only"
+                onChange={(e) => {
+                  pickFiles(e.target.files);
+                  e.target.value = ""; // so a removed photo can be picked again
+                }}
               />
             </label>
           </div>
@@ -956,6 +988,7 @@ export function ListingForm({
                           <button
                             type="button"
                             className="text-xs px-2 py-1 rounded bg-surface-2 hover:bg-surface-3 disabled:opacity-50"
+                            aria-label={`Move photo ${idx + 1} earlier`}
                             onClick={() => moveExisting(idx, idx - 1)}
                             disabled={idx === 0}
                           >
@@ -964,6 +997,7 @@ export function ListingForm({
                           <button
                             type="button"
                             className="text-xs px-2 py-1 rounded bg-surface-2 hover:bg-surface-3 disabled:opacity-50"
+                            aria-label={`Move photo ${idx + 1} later`}
                             onClick={() => moveExisting(idx, idx + 1)}
                             disabled={idx === existingDisplay.length - 1}
                           >
@@ -972,6 +1006,7 @@ export function ListingForm({
                           <button
                             type="button"
                             className="text-xs px-2 py-1 rounded bg-danger-solid hover:opacity-90 text-fg"
+                            aria-label={`Remove photo ${idx + 1}`}
                             onClick={() => markExistingDeleted(img.id)}
                           >
                             Remove
@@ -1015,6 +1050,7 @@ export function ListingForm({
                           <button
                             type="button"
                             className="text-xs px-2 py-1 rounded bg-surface-2 hover:bg-surface-3 disabled:opacity-50"
+                            aria-label={`Move new photo ${idx + 1} earlier`}
                             onClick={() => movePending(idx, idx - 1)}
                             disabled={idx === 0}
                           >
@@ -1023,6 +1059,7 @@ export function ListingForm({
                           <button
                             type="button"
                             className="text-xs px-2 py-1 rounded bg-surface-2 hover:bg-surface-3 disabled:opacity-50"
+                            aria-label={`Move new photo ${idx + 1} later`}
                             onClick={() => movePending(idx, idx + 1)}
                             disabled={idx === previewPending.length - 1}
                           >
@@ -1031,6 +1068,7 @@ export function ListingForm({
                           <button
                             type="button"
                             className="text-xs px-2 py-1 rounded bg-danger-solid hover:opacity-90 text-fg"
+                            aria-label={`Remove new photo ${idx + 1}`}
                             onClick={() => removePendingAt(idx)}
                           >
                             Remove

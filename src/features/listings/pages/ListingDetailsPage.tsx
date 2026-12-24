@@ -36,9 +36,10 @@ async function fetchListing(id: string) {
     .from("listings")
     .select("*, listing_images(bucket, path, position)")
     .eq("id", id)
-    .single();
-  if (error) throw error;
-  return data as Listing;
+    .maybeSingle();
+  // 22P02: the address holds something that isn't a listing id.
+  if (error && error.code !== "22P02") throw error;
+  return data as Listing | null;
 }
 
 function Spec({ label, value }: { label: string; value: string | null | undefined }) {
@@ -58,7 +59,10 @@ function ReviewBanner({ listing, isAdmin }: { listing: Listing; isAdmin: boolean
     mutationFn: async (status: "approved" | "rejected") => {
       const note = status === "rejected" ? askRejectReason() : null;
       if (note === null && status === "rejected") return;
-      await reviewListing(listing.id, status, note);
+      await reviewListing(listing, status, note);
+    },
+    // After a refusal too: the seller has changed the listing, so show the new version.
+    onSettled: async () => {
       await qc.invalidateQueries({ queryKey: ["listing", listing.id] });
       await qc.invalidateQueries({ queryKey: ["review-queue"] });
     },
@@ -96,13 +100,18 @@ function ReviewBanner({ listing, isAdmin }: { listing: Listing; isAdmin: boolean
   );
 }
 
+/** Keyed by listing, so the open photo, notices and a drafted message don't carry over to the next car. */
 export function ListingDetailsPage() {
   const { id } = useParams<{ id: string }>();
+  return <ListingDetails key={id} id={id} />;
+}
+
+function ListingDetails({ id }: { id: string | undefined }) {
   const navigate = useNavigate();
   const [notice, setNotice] = useState<string | null>(null);
   const [contactOpen, setContactOpen] = useState(false);
 
-  const { data: row, isLoading, isError, error } = useQuery({
+  const { data: row, isLoading, isError } = useQuery({
     queryKey: ["listing", id],
     queryFn: () => fetchListing(id!),
     enabled: !!id,
@@ -200,14 +209,13 @@ export function ListingDetailsPage() {
     );
   }
 
-  if (isError || !row) {
+  // A failed refresh keeps showing the car that is already loaded.
+  if (!row) {
     return (
       <div className="mx-auto max-w-3xl px-4 py-16 text-center sm:px-6">
-        <h1 className="text-2xl font-bold">Listing not found</h1>
+        <h1 className="text-2xl font-bold">{isError ? "Couldn’t load this listing" : "Listing not found"}</h1>
         <p className="mt-2 text-muted">
-          {isError && error instanceof Error && !/0 rows|PGRST116/.test(error.message)
-            ? error.message
-            : "It may have been sold or removed."}
+          {isError ? "Check your connection and try again." : "It may have been sold or removed."}
         </p>
         <Link to="/listings" className="btn-primary mt-6">Browse all cars</Link>
       </div>

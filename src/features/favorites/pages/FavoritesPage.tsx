@@ -11,7 +11,7 @@ type FavoriteRow = {
   id: string;
   listing_id: string;
   created_at: string;
-  /** Null when the listing was deleted or hidden (RLS only returns active listings to others). */
+  /** Null when the listing was deleted or isn't approved (RLS only returns approved listings to others). */
   listings: Listing | null;
 };
 
@@ -38,7 +38,10 @@ export function FavoritesPage() {
   });
 
   const rows = data ?? [];
-  const available = rows.filter((f): f is FavoriteRow & { listings: Listing } => f.listings !== null);
+  // A listing its seller has hidden can still be opened by link, but it is off the market.
+  const available = rows.filter(
+    (f): f is FavoriteRow & { listings: Listing } => f.listings !== null && f.listings.is_active !== false,
+  );
   const unavailable = rows.length - available.length;
   const favorites = useFavorites(available.map((f) => f.listing_id));
 
@@ -60,7 +63,7 @@ export function FavoritesPage() {
             <ListingCardSkeleton key={i} />
           ))}
         </div>
-      ) : isError ? (
+      ) : isError && !data ? (
         <PageMessage tone="danger">{errorMessage(error, "Failed to load saved cars.")}</PageMessage>
       ) : available.length === 0 ? (
         <PageMessage>

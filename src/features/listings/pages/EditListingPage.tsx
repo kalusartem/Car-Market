@@ -57,7 +57,8 @@ export function EditListingPage() {
 
   if (!id) return <Notice back={{ to: "/listings", label: "Back to listings" }}>Missing listing id.</Notice>;
   if (isAuthLoading || isListingLoading || isAdminLoading) return <Notice>Loading listing…</Notice>;
-  if (isListingError) {
+  // Only when nothing is loaded: a failed refresh must not replace the form and the edits in it.
+  if (isListingError && !listing) {
     return (
       <Notice back={{ to: "/listings", label: "Back to listings" }}>
         <span className="text-danger">Failed to load listing: {errorMessage(listingError, "Unknown error")}</span>

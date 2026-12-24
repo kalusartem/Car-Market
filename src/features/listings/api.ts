@@ -30,7 +30,10 @@ function applyFilters(q: ListingQuery, f: Filters, extended: boolean): ListingQu
     const w = searchWord(raw);
     if (!w) continue;
     const cols = extended ? ["make", "model", "trim"] : ["make", "model"];
-    q = q.or(cols.map((c) => `${c}.ilike.%${w}%`).join(","));
+    const matches = cols.map((c) => `${c}.ilike.%${w}%`);
+    // Cars are titled "2021 Toyota Camry", so people search for the year too.
+    if (/^\d{4}$/.test(w)) matches.push(`year.eq.${w}`);
+    q = q.or(matches.join(","));
   }
   if (f.make) q = q.ilike("make", nameLikePattern(f.make));
   if (f.model) q = q.ilike("model", nameLikePattern(f.model));
@@ -62,6 +65,8 @@ function applySort(q: ListingQuery, sort: SortKey): ListingQuery {
       return q.order("created_at", { ascending: false });
   }
 }
+
+const lastPage = (count: number) => Math.max(1, Math.ceil(count / PAGE_SIZE));
 
 export interface ListingsResult {
   rows: Listing[];
@@ -114,7 +119,7 @@ export async function fetchListings(
       };
       within.sort(by[f.sort]);
 
-      const start = (f.page - 1) * PAGE_SIZE;
+      const start = (Math.min(f.page, lastPage(within.length)) - 1) * PAGE_SIZE;
       return {
         rows: within.slice(start, start + PAGE_SIZE),
         count: within.length,
@@ -126,10 +131,18 @@ export async function fetchListings(
 
   const from = (f.page - 1) * PAGE_SIZE;
   const sort = f.sort === "distance" ? "newest" : f.sort;
-  const { data, error, count } = await applySort(applyFilters(baseQuery(reviewed), f, extended), sort).range(
-    from,
-    from + PAGE_SIZE - 1,
-  );
+  // The id settles ties: cars at the same price could otherwise swap places between pages, so that one shows twice
+  // and another never.
+  const { data, error, count } = await applySort(applyFilters(baseQuery(reviewed), f, extended), sort)
+    .order("id")
+    .range(from, from + PAGE_SIZE - 1);
+  // Past the end (a saved link, or cars sold since): show the last page there is. PostgREST answers PGRST103, or no
+  // rows when the page would start right after the last car.
+  if (f.page > 1 && (error ? error.code === "PGRST103" : !data.length)) {
+    const first = await fetchListings({ ...f, page: 1 }, extended);
+    const page = lastPage(first.count);
+    return page > 1 && page < f.page ? fetchListings({ ...f, page }, extended) : first;
+  }
   if (error) throw error;
   return { rows: (data ?? []) as Listing[], count: count ?? 0, distances: {}, zipNotFound };
 }

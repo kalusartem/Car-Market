@@ -18,7 +18,7 @@ const json = (body: unknown, status = 200, headers: Record<string, string> = {})
   });
 
 export async function sendContact(request: Request, env: Env, connect: Connect): Promise<Response> {
-  const b = (await request.json().catch(() => ({}))) as Record<string, unknown>;
+  const b = ((await request.json().catch(() => null)) ?? {}) as Record<string, unknown>;
   const str = (v: unknown, max: number) => (typeof v === "string" ? v.trim().slice(0, max) : "");
   // Hidden "website" field: real people leave it empty, bots fill it. Pretend success.
   if (str(b.website, 200)) return json({ ok: true });

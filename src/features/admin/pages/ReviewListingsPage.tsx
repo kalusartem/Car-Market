@@ -72,7 +72,10 @@ export function ReviewListingsPage() {
     mutationFn: async ({ listing, status }: { listing: Listing; status: "approved" | "rejected" }) => {
       const note = status === "rejected" ? askRejectReason() : null;
       if (status === "rejected" && note === null) return;
-      await reviewListing(listing.id, status, note);
+      await reviewListing(listing, status, note);
+    },
+    // After a refusal too: the seller has changed the listing, so show the new version.
+    onSettled: async (_data, _error, { listing }) => {
       await qc.invalidateQueries({ queryKey: ["review-queue"] });
       await qc.invalidateQueries({ queryKey: ["listing", listing.id] });
     },

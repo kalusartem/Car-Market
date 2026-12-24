@@ -1,9 +1,10 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Link, useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import { usePageMeta } from "../../../hooks/usePageMeta";
 import { useFavorites } from "../../favorites/useFavorites";
 import { useExtendedSpecs } from "../../../lib/features";
+import { errorMessage } from "../../../lib/errors";
 import { slugify, unslugify } from "../../../lib/format";
 import { SlidersIcon, XIcon } from "../../../components/icons";
 import { fetchListings, PAGE_SIZE } from "../api";
@@ -56,15 +57,17 @@ export function ListingsPage() {
   const rows = useMemo(() => data?.rows ?? [], [data]);
   const total = data?.count ?? 0;
   const totalPages = Math.max(1, Math.ceil(total / PAGE_SIZE));
+  const page = Math.min(filters.page, totalPages);
   const ids = useMemo(() => rows.map((r) => r.id), [rows]);
   const favorites = useFavorites(ids);
   const chips = activeChips(filters);
 
-  const heading = filters.make
-    ? filters.model
-      ? `Used ${filters.make} ${filters.model} for sale`
-      : `Used ${filters.make} cars for sale`
-    : "Used cars for sale";
+  // /cars/bmw and /cars/honda/cr-v arrive as "Bmw" and "Cr V": spell them like the cars found do, as the
+  // server-rendered page does.
+  const spelled = (name: string, real?: string) => (real && slugify(real) === slugify(name) ? real : name);
+  const make = spelled(filters.make, rows[0]?.make);
+  const model = spelled(filters.model, rows[0]?.model);
+  const heading = make ? (model ? `Used ${make} ${model} for sale` : `Used ${make} cars for sale`) : "Used cars for sale";
 
   const onlyMakeModel =
     chips.every((c) => c.key === "make" || c.key === "model") && filters.page === 1 && filters.sort === "newest";
@@ -87,6 +90,22 @@ export function ListingsPage() {
     document.body.style.overflow = drawerOpen ? "hidden" : "";
     return () => {
       document.body.style.overflow = "";
+    };
+  }, [drawerOpen]);
+
+  // The drawer comes last on the page: without moving focus, a keyboard would have to pass every car to reach it.
+  const drawerRef = useRef<HTMLDivElement | null>(null);
+  useEffect(() => {
+    if (!drawerOpen) return;
+    const opener = document.activeElement as HTMLElement | null;
+    drawerRef.current?.focus();
+    const listener = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setDrawerOpen(false);
+    };
+    window.addEventListener("keydown", listener);
+    return () => {
+      window.removeEventListener("keydown", listener);
+      opener?.focus();
     };
   }, [drawerOpen]);
 
@@ -114,17 +133,17 @@ export function ListingsPage() {
               <span className="mx-1.5">/</span>
               {filters.model ? (
                 <Link to={`/cars/${slugify(filters.make)}`} className="hover:text-fg hover:underline">
-                  {filters.make}
+                  {make}
                 </Link>
               ) : (
-                <span className="text-fg">{filters.make}</span>
+                <span className="text-fg">{make}</span>
               )}
             </>
           ) : null}
           {filters.model ? (
             <>
               <span className="mx-1.5">/</span>
-              <span className="text-fg">{filters.model}</span>
+              <span className="text-fg">{model}</span>
             </>
           ) : null}
         </nav>
@@ -196,9 +215,9 @@ export function ListingsPage() {
           ) : null}
 
           <div className="mt-5">
-            {isError ? (
+            {isError && !data ? (
               <div role="alert" className="rounded-xl border border-danger/30 bg-danger-bg p-4 text-danger">
-                Couldn’t load listings: {error instanceof Error ? error.message : "Unknown error"}
+                Couldn’t load listings: {errorMessage(error, "Unknown error")}
               </div>
             ) : isLoading ? (
               <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
@@ -238,19 +257,19 @@ export function ListingsPage() {
               <button
                 type="button"
                 className="btn-secondary"
-                disabled={filters.page <= 1}
-                onClick={() => update({ page: filters.page - 1 })}
+                disabled={page <= 1}
+                onClick={() => update({ page: page - 1 })}
               >
                 Previous
               </button>
               <span className="text-sm text-muted">
-                Page {filters.page} of {totalPages}
+                Page {page} of {totalPages}
               </span>
               <button
                 type="button"
                 className="btn-secondary"
-                disabled={filters.page >= totalPages}
-                onClick={() => update({ page: filters.page + 1 })}
+                disabled={page >= totalPages}
+                onClick={() => update({ page: page + 1 })}
               >
                 Next
               </button>
@@ -260,7 +279,7 @@ export function ListingsPage() {
       </div>
 
       {drawerOpen ? (
-        <div className="fixed inset-0 z-[70] lg:hidden" role="dialog" aria-modal="true" aria-label="Filters">
+        <div ref={drawerRef} tabIndex={-1} className="fixed inset-0 z-[70] outline-none lg:hidden" role="dialog" aria-modal="true" aria-label="Filters">
           <div className="absolute inset-0 bg-overlay" onClick={() => setDrawerOpen(false)} />
           <div className="absolute inset-x-0 bottom-0 flex max-h-[88vh] flex-col rounded-t-2xl border-t border-line bg-surface shadow-pop">
             <div className="flex items-center justify-between border-b border-line px-4 py-3">

@@ -64,6 +64,8 @@ export function useFavorites(listingIds: string[]) {
     onSettled: () => {
       qc.invalidateQueries({ queryKey: ["favorites"] });
       qc.invalidateQueries({ queryKey: ["favorite"] });
+      // Every page caches the hearts for its own cars.
+      qc.invalidateQueries({ queryKey: ["favorites-for-page"] });
     },
   });
 

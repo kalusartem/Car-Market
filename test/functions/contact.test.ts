@@ -65,6 +65,7 @@ describe("POST /api/contact", () => {
 
   it("treats a non-JSON body as an empty form", async () => {
     const smtp = fakeSmtp();
+    expect((await sendContact(post("null"), env, smtp.connect)).status).toBe(400);
     const res = await sendContact(post("{nope"), env, smtp.connect);
     expect(res.status).toBe(400);
     expect(smtp.hosts).toHaveLength(0);

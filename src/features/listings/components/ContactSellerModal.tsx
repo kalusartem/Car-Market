@@ -1,5 +1,5 @@
 import { useMutation, useQuery } from "@tanstack/react-query";
-import { useState } from "react";
+import { useEffect, useEffectEvent, useRef, useState } from "react";
 import { supabase } from "../../../lib/supabase";
 import { errorMessage } from "../../../lib/errors";
 
@@ -29,6 +29,28 @@ export function ContactSellerModal({
 
   const [message, setMessage] = useState("");
   const [notice, setNotice] = useState<string | null>(null);
+  const messageRef = useRef<HTMLTextAreaElement | null>(null);
+
+  // The dialog stays mounted, so the last notice would still be there the next time it opens.
+  const close = () => {
+    setNotice(null);
+    onClose();
+  };
+
+  const onKey = useEffectEvent((e: KeyboardEvent) => {
+    if (e.key === "Escape") close();
+  });
+  useEffect(() => {
+    if (!open) return;
+    const opener = document.activeElement as HTMLElement | null;
+    messageRef.current?.focus();
+    const listener = (e: KeyboardEvent) => onKey(e);
+    window.addEventListener("keydown", listener);
+    return () => {
+      window.removeEventListener("keydown", listener);
+      opener?.focus();
+    };
+  }, [open]);
 
   const send = useMutation({
     mutationFn: async () => {
@@ -50,7 +72,7 @@ export function ContactSellerModal({
       setNotice("Message sent!");
       setMessage("");
       // close after a moment; keep it simple + reliable
-      setTimeout(() => onClose(), 600);
+      setTimeout(close, 600);
     },
     onError: (e: unknown) => {
       setNotice(errorMessage(e, "Could not send message."));
@@ -62,37 +84,43 @@ export function ContactSellerModal({
   return (
     <div
       className="fixed inset-0 z-[80] flex items-center justify-center bg-overlay px-4"
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="contact-title"
       onMouseDown={(e) => {
         // click outside closes
-        if (e.target === e.currentTarget) onClose();
+        if (e.target === e.currentTarget) close();
       }}
     >
       <div className="w-full max-w-lg rounded-2xl border border-line bg-bg p-5 text-fg shadow-xl">
         <div className="flex items-start justify-between gap-4">
           <div>
-            <h2 className="text-lg font-semibold">Contact seller</h2>
+            <h2 id="contact-title" className="text-lg font-semibold">Contact seller</h2>
             <p className="text-sm text-subtle mt-1">
               Send a message to the seller about this listing.
             </p>
           </div>
           <button
             className="text-muted hover:text-fg"
-            onClick={onClose}
+            onClick={close}
             type="button"
+            aria-label="Close"
           >
             ✕
           </button>
         </div>
 
         {notice ? (
-          <div className="mt-4 rounded-xl border border-line bg-surface px-4 py-3 text-fg">
+          <div role="status" className="mt-4 rounded-xl border border-line bg-surface px-4 py-3 text-fg">
             {notice}
           </div>
         ) : null}
 
         <div className="mt-4">
-          <label className="text-sm text-muted">Message</label>
+          <label htmlFor="contact-message" className="text-sm text-muted">Message</label>
           <textarea
+            id="contact-message"
+            ref={messageRef}
             className="input mt-2 min-h-[120px]"
             placeholder={
               userId
@@ -108,7 +136,7 @@ export function ContactSellerModal({
         <div className="mt-4 flex justify-end gap-2">
           <button
             className="btn-secondary"
-            onClick={onClose}
+            onClick={close}
             type="button"
             disabled={send.isPending}
           >

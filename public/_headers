@@ -1,0 +1,8 @@
+# Cloudflare Pages adds these to static files and to the pages served from index.html (sign in, sell, account, ...). Pages
+# built by a Function get the same ones from SECURITY_HEADERS in functions/_lib.ts: change both together.
+/*
+  Content-Security-Policy: frame-ancestors 'none'; base-uri 'self'; object-src 'none'
+  X-Frame-Options: DENY
+  X-Content-Type-Options: nosniff
+  Referrer-Policy: strict-origin-when-cross-origin
+  Permissions-Policy: camera=(), microphone=(), geolocation=()

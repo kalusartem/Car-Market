@@ -116,7 +116,7 @@ export function InboxPage() {
           </Link>{" "}
           to view your messages.
         </PageMessage>
-      ) : isError ? (
+      ) : isError && !data ? (
         <PageMessage tone="danger">{errorMessage(error, "Failed to load messages.")}</PageMessage>
       ) : threads.length === 0 ? (
         <PageMessage>

@@ -8,11 +8,13 @@ export type GalleryPhoto = { full: string; large: string; thumb: string };
 type Props = { photos: GalleryPhoto[]; alt: string };
 
 export function Gallery({ photos, alt }: Props) {
-  const [index, setIndex] = useState(0);
+  const [selected, setIndex] = useState(0);
   const [open, setOpen] = useState(false);
   const closeRef = useRef<HTMLButtonElement | null>(null);
   const opener = useRef<HTMLElement | null>(null);
   const count = photos.length;
+  // The list can get shorter while the page is open (the seller removes a photo and the page refreshes).
+  const index = Math.min(selected, Math.max(0, count - 1));
 
   const go = useCallback(
     (delta: number) => setIndex((i) => (count ? (i + delta + count) % count : 0)),

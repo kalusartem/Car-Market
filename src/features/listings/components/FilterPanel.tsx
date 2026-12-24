@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useEffectEvent, useId, useState } from "react";
 import { useMakes, useModels } from "../../../hooks/useVehicleData";
 import { useExtendedSpecs } from "../../../lib/features";
 import {
@@ -47,14 +47,18 @@ function NumberField({
     setText(value === null ? "" : String(value));
   }
 
+  // Runs against the current filters: another one may have been set during the pause.
+  const commit = useEffectEvent((n: number | null) => {
+    if (n !== value) onCommit(n);
+  });
+  const typed = text.trim() === "" ? null : Number(text);
   useEffect(() => {
-    const n = text.trim() === "" ? null : Number(text);
-    if (n !== null && !Number.isFinite(n)) return;
-    if (n === value) return;
-    const t = setTimeout(() => onCommit(n), 500);
+    if (typed !== null && !Number.isFinite(typed)) return;
+    // "201" is on its way to "2015": wait for the rest, or for the field to lose focus.
+    if (typed !== null && min !== undefined && typed < min) return;
+    const t = setTimeout(() => commit(typed), 500);
     return () => clearTimeout(t);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [text]);
+  }, [typed, min]);
 
   return (
     <label className="block min-w-0 flex-1">
@@ -68,6 +72,9 @@ function NumberField({
         max={max}
         value={text}
         onChange={(e) => setText(e.target.value.replace(/[^\d]/g, ""))}
+        onBlur={() => {
+          if (typed !== value && (typed === null || Number.isFinite(typed))) onCommit(typed);
+        }}
       />
     </label>
   );
@@ -117,20 +124,23 @@ function ChipGroup({
 
 export function FilterPanel({ filters, onChange, onClear, zipProblem }: Props) {
   const extended = useExtendedSpecs();
+  const searchId = useId(); // the panel is on the page twice while the mobile drawer is open
   const { makes, isLoading: makesLoading, failed: makesFailed } = useMakes();
   const { models, isLoading: modelsLoading } = useModels(filters.make);
 
-  const makeKnown =
-    !filters.make || [...makes.popular, ...makes.all].some((m) => m.toLowerCase() === filters.make.toLowerCase());
+  // Links like /cars/bmw arrive as "Bmw"; the menus only show a value spelled like their own option.
+  const listed = (names: string[], name: string) => names.find((n) => n.toLowerCase() === name.toLowerCase());
+  const make = listed([...makes.popular, ...makes.all], filters.make);
+  const model = listed(models, filters.model);
 
   return (
     <div className="space-y-4">
       <div>
-        <label htmlFor="f-q" className="mb-1 block text-xs font-semibold uppercase tracking-wide text-subtle">
+        <label htmlFor={searchId} className="mb-1 block text-xs font-semibold uppercase tracking-wide text-subtle">
           Search
         </label>
         <input
-          id="f-q"
+          id={searchId}
           className="input"
           placeholder="e.g. Camry, Civic Si…"
           defaultValue={filters.q}
@@ -158,12 +168,12 @@ export function FilterPanel({ filters, onChange, onClear, zipProblem }: Props) {
             <select
               className="input"
               aria-label="Make"
-              value={filters.make}
+              value={make ?? filters.make}
               disabled={makesLoading}
               onChange={(e) => onChange({ make: e.target.value, model: "" })}
             >
               <option value="">{makesLoading ? "Loading makes…" : "Any make"}</option>
-              {!makeKnown ? <option value={filters.make}>{filters.make}</option> : null}
+              {filters.make && !make ? <option value={filters.make}>{filters.make}</option> : null}
               <optgroup label="Popular">
                 {makes.popular.map((m) => (
                   <option key={m} value={m}>
@@ -187,14 +197,14 @@ export function FilterPanel({ filters, onChange, onClear, zipProblem }: Props) {
             <select
               className="input"
               aria-label="Model"
-              value={filters.model}
+              value={model ?? filters.model}
               disabled={!filters.make || modelsLoading}
               onChange={(e) => onChange({ model: e.target.value })}
             >
               <option value="">
                 {!filters.make ? "Choose a make first" : modelsLoading ? "Loading models…" : "Any model"}
               </option>
-              {filters.model && !models.some((m) => m.toLowerCase() === filters.model.toLowerCase()) ? (
+              {filters.model && !model ? (
                 <option value={filters.model}>{filters.model}</option>
               ) : null}
               {models.map((m) => (

@@ -141,7 +141,7 @@ export function MessageThreadPage() {
       <div className="card mt-5 flex h-[60vh] flex-col overflow-y-auto p-4" aria-live="polite">
         {isLoading ? (
           <p className="m-auto text-muted">Loading…</p>
-        ) : isError ? (
+        ) : isError && !messages ? (
           <p className="m-auto text-danger">{errorMessage(error, "Failed to load conversation.")}</p>
         ) : (messages?.length ?? 0) === 0 ? (
           <p className="m-auto text-muted">No messages yet.</p>

@@ -135,11 +135,22 @@ export async function renderShell(shell: Response, meta: PageMeta, status = 200)
   return new Response(html, {
     status,
     headers: {
+      ...SECURITY_HEADERS,
       "content-type": "text/html; charset=utf-8",
       "cache-control": "public, max-age=60, s-maxage=300",
     },
   });
 }
+
+/** No other site can show a page in a frame, and a page can't load plugins or move its base address. public/_headers
+ *  holds the same list for what Pages serves without a Function. */
+const SECURITY_HEADERS = {
+  "content-security-policy": "frame-ancestors 'none'; base-uri 'self'; object-src 'none'",
+  "x-frame-options": "DENY",
+  "x-content-type-options": "nosniff",
+  "referrer-policy": "strict-origin-when-cross-origin",
+  "permissions-policy": "camera=(), microphone=(), geolocation=()",
+};
 
 export const staticBody = (inner: string) =>
   `<main style="max-width:48rem;margin:0 auto;padding:1.5rem 1rem;font-family:system-ui,sans-serif;line-height:1.5">${inner}</main>`;

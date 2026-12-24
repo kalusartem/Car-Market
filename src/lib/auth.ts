@@ -1,8 +1,12 @@
+import { isAuthRetryableFetchError } from "@supabase/supabase-js";
 import { useQuery } from "@tanstack/react-query";
 import { supabase } from "./supabase";
 
 export async function fetchAuthUser() {
   const { data, error } = await supabase.auth.getUser();
+  // Being offline for a moment isn't signing out. Thrown, the query keeps the last known user; null would send them
+  // to the login page and lose the form they were filling in.
+  if (isAuthRetryableFetchError(error)) throw error;
   if (error) return null;
   return data.user ?? null;
 }
