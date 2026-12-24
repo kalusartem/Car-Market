@@ -8,6 +8,8 @@ declare
   lid uuid;
   l_total int; i_total int; l_after int; i_after int; i_of_lid int;
   l_after_auth int;
+  sid uuid; bid uuid;
+  featured boolean; created timestamptz;
 begin
   -- 1. A signed-out visitor (role anon) cannot read or write what it shouldn't.
   set local role anon;
@@ -56,6 +58,38 @@ begin
   reset role;
   if l_after_auth <> l_total - 1 then raise exception 'FAIL: a pending listing is visible to a signed-in non-owner'; end if;
   n := n + 1;
+
+  -- 3. The rules of 20261223000000_protect_listings_photos_messages.sql. The listing above is still pending here.
+  select l.seller_id, l.is_featured, l.created_at into sid, featured, created from carmarket.listings l where l.id = lid;
+  update carmarket.profiles set is_admin = false where id = sid;   -- the rules are for sellers, not admins
+  select u.id into bid from auth.users u where u.id <> sid limit 1;
+  if bid is not null then
+    insert into carmarket.inquiries (listing_id, buyer_id, seller_id, sender_id, message) values (lid, bid, sid, bid, 'check');
+  end if;
+
+  perform set_config('request.jwt.claims', json_build_object('sub', sid, 'role', 'authenticated')::text, true);
+  set local role authenticated;
+  update carmarket.listings set is_featured = not is_featured, created_at = '2020-01-01' where id = lid;
+  if not exists (select 1 from carmarket.listings l where l.id = lid and l.is_featured = featured and l.created_at = created) then
+    raise exception 'FAIL: a seller can feature a listing or change its date';
+  end if;
+  begin update carmarket.listing_images set path = 'x' where listing_id = lid; raise exception 'FAIL: a seller can swap a photo';
+  exception when insufficient_privilege then n := n + 1; end;
+  update carmarket.listing_images set position = position where listing_id = lid;   -- moving photos still works
+  reset role;
+  if not exists (select 1 from storage.buckets where id = 'car-images' and file_size_limit is not null and allowed_mime_types is not null) then
+    raise exception 'FAIL: the photo bucket takes any file';
+  end if;
+  n := n + 3;
+
+  if bid is not null then   -- the buyer goes on talking about a listing that is waiting for review
+    perform set_config('request.jwt.claims', json_build_object('sub', bid, 'role', 'authenticated')::text, true);
+    set local role authenticated;
+    insert into carmarket.inquiries (listing_id, buyer_id, seller_id, message) values (lid, bid, sid, 'check');
+    reset role;
+    n := n + 1;
+  end if;
+  perform set_config('request.jwt.claims', '', true);
 
   raise exception 'CAR-MARKET RLS CHECKS PASSED (%)', n;
 end

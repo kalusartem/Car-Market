@@ -38,16 +38,17 @@ export function MessageThreadPage() {
   const userId = user?.id ?? null;
 
   const { data: listing } = useQuery({
-    queryKey: ["listing-mini", listingId],
-    enabled: !!listingId,
+    queryKey: ["listing-mini", listingId, userId],
+    enabled: !!listingId && !!userId,
     queryFn: async () => {
       const { data, error } = await supabase
         .from("listings")
         .select("id, make, model, year, price, seller_id")
         .eq("id", listingId!)
-        .single();
+        .maybeSingle();
       if (error) throw error;
-      return data as ListingRow;
+      // Null for the buyer while the listing is waiting for review or rejected.
+      return data as ListingRow | null;
     },
   });
 
@@ -76,7 +77,8 @@ export function MessageThreadPage() {
     mutationFn: async () => {
       if (!userId) throw new Error("Please sign in to send messages.");
       if (!listingId || !buyerId) throw new Error("Missing thread params.");
-      if (!listing) throw new Error("Listing not loaded yet.");
+      const sellerId = listing?.seller_id ?? messages?.[0]?.seller_id;
+      if (!sellerId) throw new Error("Listing not loaded yet.");
       const trimmed = text.trim();
       if (!trimmed) throw new Error("Type a message.");
 
@@ -84,9 +86,12 @@ export function MessageThreadPage() {
       const { error } = await supabase.from("inquiries").insert({
         listing_id: listingId,
         buyer_id: buyerId,
-        seller_id: listing.seller_id,
+        seller_id: sellerId,
         message: trimmed,
       });
+      // Migration 20261223000000 lets a conversation go on while the listing is hidden; before it, the database refuses.
+      if (error?.code === "42501" && !listing)
+        throw new Error("This listing is being reviewed. You can reply once it is back on the site.");
       if (error) throw error;
     },
     onSuccess: async () => {
@@ -129,9 +134,13 @@ export function MessageThreadPage() {
       <div className="mt-3 flex flex-wrap items-end justify-between gap-3">
         <div>
           <h1 className="text-2xl font-bold tracking-tight">{title}</h1>
-          {listing ? <p className="mt-1 text-sm text-muted">{formatPrice(listing.price)}</p> : null}
+          {listing ? (
+            <p className="mt-1 text-sm text-muted">{formatPrice(listing.price)}</p>
+          ) : listing === null ? (
+            <p className="mt-1 text-sm text-muted">The listing isn’t public right now, so its details are hidden.</p>
+          ) : null}
         </div>
-        {listingId ? (
+        {listingId && listing !== null ? (
           <Link to={`/listings/${listingId}`} className="btn-secondary">
             View listing
           </Link>

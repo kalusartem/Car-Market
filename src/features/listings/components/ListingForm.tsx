@@ -102,6 +102,8 @@ const BUCKET = "car-images";
 // Keep these aligned with your UI promise (JPG/PNG/WebP)
 const ALLOWED_MIME = new Set(["image/jpeg", "image/png", "image/webp"]);
 const ALLOWED_EXT = new Set(["jpg", "jpeg", "png", "webp"]);
+/** The storage bucket has the same limit (migration 20261223000000). */
+const MAX_PHOTO_MB = 20;
 
 function toStr(v: unknown) {
   return v === null || v === undefined ? "" : String(v);
@@ -434,12 +436,13 @@ export function ListingForm({
 
   const pickFiles = (list: FileList | null) => {
     if (!list?.length) return;
-    const incoming = Array.from(list).filter((f) => ALLOWED_MIME.has(f.type));
+    const incoming = Array.from(list).filter((f) => ALLOWED_MIME.has(f.type) && f.size <= MAX_PHOTO_MB * 1024 * 1024);
+    const wanted = `Please select JPG, PNG, or WebP images up to ${MAX_PHOTO_MB} MB each.`;
     if (!incoming.length) {
-      setErrorMsg("Please select JPG, PNG, or WebP images.");
+      setErrorMsg(wanted);
       return;
     }
-    setErrorMsg(incoming.length < list.length ? "Some files were skipped. Please select JPG, PNG, or WebP images." : null);
+    setErrorMsg(incoming.length < list.length ? `Some files were skipped. ${wanted}` : null);
     setPendingFiles((prev) => [...prev, ...incoming]);
   };
 

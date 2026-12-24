@@ -10,6 +10,9 @@ Run these files **in order** in the project's SQL editor (Dashboard → SQL Edit
 | `migrations/20261026000000_inquiry_sender_and_policy.sql` | Records who sent each message and tightens who may start or reply to a thread. |
 | `migrations/20261027000000_listing_review.sql` | Listing approval: new and edited listings stay `pending` (visible only to the seller and admins) until an admin approves them at `/admin`, and `claim_review_notification` lets `/api/listings/notify` email the admin once per submission. Existing listings are approved. |
 | `migrations/20261125000000_tighten_grants_and_policies.sql` | Replaces the baseline's blanket `grant all` with the privileges the app uses (anon: read-only catalog), drops policies duplicated by the `*_owner_or_admin` ones, and hides photos of pending / rejected listings from everyone but the seller and admins. The `car-images` bucket itself stays public. |
+| `migrations/20261223000000_protect_listings_photos_messages.sql` | Only admins can feature a listing or change its creation date; an approved photo can't be swapped for another picture; the photo bucket takes JPG/PNG/WebP up to 20 MB; a buyer and a seller can keep talking while the listing is back in review, and the message limit counts each sender's own messages. Run it again if the file above is ever run again. |
+
+`tests/rls_check.sql` checks these rules on the real database and undoes everything it did.
 
 The front end probes for the optional columns and table, so it keeps working before the second file is applied; the extra form fields, filters and the report button appear once it is. Listing review works the same way: until the review file is applied, listings go live immediately.
 
